@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>How Request Assignment Works — LOTC</title>
+<style>
+  :root{
+    --red:#c22035; --blue:#86b2d3; --blue-deep:#4f7fa3; --grey:#a7a8a3; --ink:#060511;
+    --amber:#d97706; --green:#059669; --bg:#f6f7f9; --card:#ffffff; --line:#e6e8ec;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.55; font-size:16px;
+  }
+  .wrap{max-width:1040px; margin:0 auto; padding:24px 18px 80px}
+  header.hero{
+    background:linear-gradient(135deg,#c22035,#9a1a2a); color:#fff; border-radius:18px;
+    padding:30px 28px; margin-bottom:22px; box-shadow:0 10px 30px rgba(194,32,53,.18);
+  }
+  header.hero h1{margin:0 0 6px; font-size:30px; letter-spacing:.3px}
+  header.hero p{margin:0; opacity:.92; font-size:16px; max-width:720px}
+  .chips{margin-top:16px; display:flex; flex-wrap:wrap; gap:8px}
+  .chip{background:rgba(255,255,255,.16); border:1px solid rgba(255,255,255,.28);
+    padding:5px 11px; border-radius:999px; font-size:13px; font-weight:600}
+  h2{font-size:22px; margin:34px 0 12px; display:flex; align-items:center; gap:10px}
+  h2 .num{background:var(--red); color:#fff; width:30px; height:30px; border-radius:8px;
+    display:inline-flex; align-items:center; justify-content:center; font-size:15px; flex:0 0 auto}
+  h3{font-size:17px; margin:18px 0 8px}
+  p.lead{font-size:16px; color:#33373d}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px 22px;
+    box-shadow:0 1px 2px rgba(0,0,0,.03)}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:16px}
+  @media(max-width:760px){.grid2{grid-template-columns:1fr}}
+  .concept{border-top:4px solid var(--blue); border-radius:14px; padding:18px 20px; background:#fff;
+    border:1px solid var(--line); border-top-width:4px}
+  .concept.req{border-top-color:var(--blue)}
+  .concept.rel{border-top-color:var(--red)}
+  .concept .tag{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.6px}
+  .concept.req .tag{color:var(--blue-deep)}
+  .concept.rel .tag{color:var(--red)}
+  .concept h3{margin:6px 0 8px; font-size:19px}
+  .callout{background:#fff7ed; border:1px solid #fed7aa; border-left:5px solid var(--amber);
+    padding:14px 16px; border-radius:10px; margin:14px 0}
+  .callout.blue{background:#eef5fb; border-color:#cfe2f1; border-left-color:var(--blue-deep)}
+  .callout.green{background:#ecfdf5; border-color:#bbf7d0; border-left-color:var(--green)}
+  .callout b{color:var(--ink)}
+
+  /* Simulator */
+  .sim{background:#fff; border:1px solid var(--line); border-radius:16px; overflow:hidden}
+  .sim .controls{padding:20px 22px; border-bottom:1px solid var(--line); background:#fbfcfd}
+  .ctl-row{display:grid; grid-template-columns:1fr 1fr; gap:14px 18px}
+  @media(max-width:680px){.ctl-row{grid-template-columns:1fr}}
+  .field label{display:block; font-size:13px; font-weight:700; color:#444; margin-bottom:5px}
+  .field select{width:100%; padding:9px 10px; border:1px solid #cfd4da; border-radius:9px; font-size:15px; background:#fff}
+  .seg{display:inline-flex; border:1px solid #cfd4da; border-radius:9px; overflow:hidden}
+  .seg button{border:0; background:#fff; padding:9px 14px; font-size:14px; cursor:pointer; color:#555}
+  .seg button.on{background:var(--red); color:#fff; font-weight:700}
+  .toggle{display:inline-flex; align-items:center; gap:8px; cursor:pointer; user-select:none}
+  /* The toggle is a <label>, so the more-specific ".field label{display:block}" rule below
+     would otherwise flatten its flex layout and collapse the switch. Keep it inline-flex. */
+  .field label.toggle{display:inline-flex; margin-bottom:0}
+  .toggle input{display:none}
+  .switch{display:inline-block; flex:0 0 auto; width:42px; height:24px; background:#cfd4da; border-radius:999px; position:relative; transition:.15s}
+  .switch::after{content:""; position:absolute; top:2px; left:2px; width:20px; height:20px; background:#fff; border-radius:50%; transition:.15s}
+  .toggle input:checked + .switch{background:var(--red)}
+  .toggle input:checked + .switch::after{transform:translateX(18px)}
+  .scenarios{display:flex; flex-wrap:wrap; gap:8px; margin-top:14px}
+  .scenarios button{background:#eef2f6; border:1px solid #dbe2e9; color:#2b3138; padding:7px 12px;
+    border-radius:999px; font-size:13px; cursor:pointer; font-weight:600}
+  .scenarios button:hover{background:#e3eaf1}
+
+  .sim .stage{display:grid; grid-template-columns:1.05fr .95fr; gap:0}
+  @media(max-width:780px){.sim .stage{grid-template-columns:1fr}}
+  .flow{padding:18px 22px; border-right:1px solid var(--line)}
+  @media(max-width:780px){.flow{border-right:0; border-bottom:1px solid var(--line)}}
+  .node{border:1.5px solid #e1e5ea; border-radius:12px; padding:12px 14px; background:#fff; position:relative}
+  .node + .node{margin-top:26px}
+  .node + .node::before{content:"↓"; position:absolute; top:-23px; left:50%; transform:translateX(-50%);
+    color:#b9c0c8; font-size:18px}
+  .node .ttl{font-weight:700; font-size:14px; display:flex; align-items:center; gap:8px}
+  .node .ttl .badge{font-size:11px; font-weight:700; padding:2px 7px; border-radius:999px; background:#eef2f6; color:#5a626b}
+  .node .desc{font-size:13px; color:#5a626b; margin-top:5px}
+  .node.pass{border-color:var(--blue); background:#f3f8fc}
+  .node.pass .badge{background:var(--blue); color:#fff}
+  .node.skip{border-color:var(--amber); background:#fff7ed}
+  .node.skip .badge{background:var(--amber); color:#fff}
+  .node.match{border-color:var(--red); background:#fdeef0; box-shadow:0 0 0 3px rgba(194,32,53,.12)}
+  .node.match .badge{background:var(--red); color:#fff}
+  .node.dim{opacity:.45}
+
+  .result{padding:20px 22px; background:#fbfcfd}
+  .result .who{font-size:13px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:#777}
+  .result .name{font-size:24px; font-weight:800; margin:2px 0 6px}
+  .result .name.assigned{color:var(--green)}
+  .result .name.unassigned{color:var(--amber)}
+  .reason{display:inline-block; font-size:13px; font-weight:600; padding:4px 10px; border-radius:999px;
+    background:#eef2f6; color:#444; border:1px solid #dbe2e9}
+  .own{margin-top:18px; padding-top:16px; border-top:1px dashed #d8dde3}
+  .own .who{margin-bottom:4px}
+  .own .name{font-size:19px}
+  .own .note{font-size:13px; color:#5a626b; margin-top:4px}
+  .pill{display:inline-block; font-size:12px; font-weight:700; padding:3px 9px; border-radius:999px}
+  .pill.set{background:#ecfdf5; color:#047857; border:1px solid #bbf7d0}
+  .pill.kept{background:#eef5fb; color:#2f6da0; border:1px solid #cfe2f1}
+  .pill.none{background:#f4f4f5; color:#71717a; border:1px solid #e4e4e7}
+
+  table.qref{width:100%; border-collapse:collapse; font-size:14px; margin-top:6px}
+  table.qref th,table.qref td{text-align:left; padding:9px 10px; border-bottom:1px solid var(--line)}
+  table.qref th{background:#f3f5f7; font-size:12px; text-transform:uppercase; letter-spacing:.4px; color:#5a626b}
+  .typebadge{display:inline-block; font-size:12px; font-weight:700; padding:2px 8px; border-radius:6px}
+  details{background:#fff; border:1px solid var(--line); border-radius:12px; padding:6px 14px; margin-top:10px}
+  details summary{cursor:pointer; font-weight:700; padding:8px 0}
+  ol.plain{padding-left:20px} ol.plain li{margin:8px 0}
+  .mini{background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-top:12px}
+  .mini .out{margin-top:12px; padding:12px 14px; border-radius:10px; font-size:14px; font-weight:600}
+  .out.set{background:#ecfdf5; color:#047857}
+  .out.kept{background:#eef5fb; color:#2f6da0}
+  .out.no{background:#fff7ed; color:#9a5b08}
+  footer{margin-top:40px; color:#8a9099; font-size:13px; text-align:center}
+  .kbd{font-family:ui-monospace,Menlo,Consolas,monospace; background:#f0f2f4; border:1px solid #dde1e6; padding:1px 6px; border-radius:6px; font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="hero">
+    <h1>How Request Assignment Works</h1>
+    <p>A start-to-finish guide to how every incoming request gets handed to the right person — and how each caregiver gets a long-term owner. Use the simulator below to try any scenario.</p>
+    <div class="chips">
+      <span class="chip">Request Owner ≠ Relationship Owner</span>
+      <span class="chip">Paused = no new auto-assignments</span>
+      <span class="chip">Events handled by hand</span>
+    </div>
+  </header>
+
+  <div class="callout blue">
+    <b>The 30-second version:</b> When a request comes in, the system checks a short list of questions in order and stops at the first one that answers “who gets this?” — a manual pick, an event type, a rule (like duplicates → Jessica), the caregiver’s long-term owner, or finally the next person in that queue. The very first time a brand-new caregiver is handled, that person also becomes the caregiver’s <b>Relationship Owner</b> so future requests come back to them.
+  </div>
+
+  <!-- ───────────────── TWO CONCEPTS ───────────────── -->
+  <h2><span class="num">A</span> The two ideas to remember</h2>
+  <p class="lead">Almost everything below comes down to keeping these two apart:</p>
+  <div class="grid2">
+    <div class="concept req">
+      <div class="tag">Per request</div>
+      <h3>Request Owner</h3>
+      <p>The person who processes <b>one specific request</b>. This is the “Assigned to” you see on a request card. It can change for each request, and reassigning a request never affects the caregiver’s long-term owner.</p>
+    </div>
+    <div class="concept rel">
+      <div class="tag">Long-term</div>
+      <h3>Relationship Owner</h3>
+      <p>The person who <b>owns the caregiver relationship</b> over time. It lives on the caregiver’s profile and is “sticky” — it stays put even when that person is on vacation, and new requests automatically come back to them.</p>
+    </div>
+  </div>
+  <div class="callout">
+    <b>Why it matters:</b> If Lisa owns a caregiver but is paused, a new request goes to whoever is available <i>as the request owner</i> — but Lisa <b>stays the relationship owner</b>, so when she’s back, requests flow to her again. Covering for someone never quietly “steals” their caregiver.
+  </div>
+
+  <!-- ───────────────── SIMULATOR ───────────────── -->
+  <h2><span class="num">B</span> Try it: the assignment simulator</h2>
+  <p class="lead">Set up a request and watch it travel through the decision chain. The step it lands on is highlighted in <span style="color:var(--red);font-weight:700">red</span>.</p>
+
+  <div class="sim">
+    <div class="controls">
+      <div class="ctl-row">
+        <div class="field">
+          <label for="f-type">Request type</label>
+          <select id="f-type">
+            <option>Bags of Hope</option>
+            <option>Birthday</option>
+            <option>Life Box</option>
+            <option>General Request</option>
+            <option>Just Like You</option>
+            <option>Shoes of Hope</option>
+            <option>Bridge Camp</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Is this caregiver…</label>
+          <div class="seg" id="f-care">
+            <button data-v="new" class="on">Brand new</button>
+            <button data-v="returning">Returning</button>
+          </div>
+        </div>
+        <div class="field" id="wrap-owner" style="display:none">
+          <label for="f-owner">Relationship owner (already set)</label>
+          <select id="f-owner">
+            <option>Ashley Wright</option>
+            <option>Lisa Taulman</option>
+            <option>Stacie Bradshaw</option>
+            <option>Jessica Rider</option>
+            <option>Michele Lee</option>
+          </select>
+        </div>
+        <div class="field" id="wrap-paused" style="display:none">
+          <label>Is that owner paused for this request type?</label>
+          <label class="toggle"><input type="checkbox" id="f-paused"><span class="switch"></span><span id="paused-lbl">No — active</span></label>
+        </div>
+        <div class="field">
+          <label>Flagged as a duplicate?</label>
+          <label class="toggle"><input type="checkbox" id="f-dupe"><span class="switch"></span><span id="dupe-lbl">No</span></label>
+        </div>
+        <div class="field">
+          <label for="f-place">Child placement type</label>
+          <select id="f-place">
+            <option>Foster</option>
+            <option>Kinship Caregiver</option>
+            <option>Adoption</option>
+            <option>Guardianship</option>
+            <option>Other</option>
+          </select>
+        </div>
+      </div>
+      <div class="scenarios">
+        <strong style="font-size:13px;color:#666;align-self:center">Quick examples:</strong>
+        <button data-sc="newboh">New Bags of Hope</button>
+        <button data-sc="active">Returning · owner active</button>
+        <button data-sc="paused">Returning · owner paused</button>
+        <button data-sc="dupe">Duplicate</button>
+        <button data-sc="adopt">Adoption placement</button>
+        <button data-sc="soh">Shoes of Hope</button>
+        <button data-sc="camp">Bridge Camp</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <div class="flow" id="flow"><!-- nodes injected --></div>
+      <div class="result" id="result"><!-- result injected --></div>
+    </div>
+  </div>
+
+  <details>
+    <summary>Reference: who’s in each queue today (editable in Queue&nbsp;Management)</summary>
+    <table class="qref">
+      <thead><tr><th>Request type</th><th>People in the queue</th><th>How it’s handled</th></tr></thead>
+      <tbody>
+        <tr><td><span class="typebadge" style="background:#fdeef0;color:#c22035">Bags of Hope</span></td><td>Ashley, Stacie &nbsp;·&nbsp; <i>Lisa (paused)</i></td><td>Owner routing + round-robin</td></tr>
+        <tr><td><span class="typebadge" style="background:#fdeef0;color:#c22035">Birthday</span></td><td>Ashley, Stacie &nbsp;·&nbsp; <i>Lisa (paused)</i></td><td>Owner routing + round-robin</td></tr>
+        <tr><td><span class="typebadge" style="background:#eef5fb;color:#2f6da0">Life Box</span></td><td>Ashley, Jessica &nbsp;·&nbsp; <i>Lisa (paused)</i></td><td>Owner routing + round-robin</td></tr>
+        <tr><td><span class="typebadge" style="background:#f4f4f5;color:#555">General Request</span></td><td>Jessica</td><td>Rule → Jessica</td></tr>
+        <tr><td><span class="typebadge" style="background:#eef5fb;color:#2f6da0">Just Like You</span></td><td>Jessica, Michele &nbsp;·&nbsp; <i>Ashley, Lisa (paused)</i></td><td>Rule → Jessica</td></tr>
+        <tr><td><span class="typebadge" style="background:#fff7ed;color:#9a5b08">Shoes of Hope</span></td><td>—</td><td>Event · assigned by hand</td></tr>
+        <tr><td><span class="typebadge" style="background:#ecfdf5;color:#047857">Bridge Camp</span></td><td>—</td><td>Event · assigned by hand</td></tr>
+      </tbody>
+    </table>
+    <p style="font-size:13px;color:#777;margin:10px 2px 4px">“Paused” means that person stays enrolled and still owns their caregivers, but receives no new auto-assignments for that type until un-paused.</p>
+  </details>
+
+  <!-- ───────────────── THE CHAIN IN WORDS ───────────────── -->
+  <h2><span class="num">C</span> The full decision chain, in plain English</h2>
+  <p class="lead">For every new request, the system asks these in order and <b>stops at the first match</b>:</p>
+  <div class="card">
+    <ol class="plain">
+      <li><b>Was it already assigned by hand?</b> If someone set the owner when creating it, keep that. Otherwise continue.</li>
+      <li><b>Is it Shoes of Hope?</b> That’s an event type — it stays <b>unassigned</b> and your team assigns it manually. Stop.</li>
+      <li><b>Does it match an Assignment Rule?</b> These send specific situations to a specific person (today, all to <b>Jessica</b>), highest priority first:
+        <div style="margin-top:8px;font-size:14px;color:#444">
+          ① Adoption placement → Jessica &nbsp;·&nbsp; ② Guardianship → Jessica &nbsp;·&nbsp; ③ Duplicate flagged → Jessica &nbsp;·&nbsp; ④ Just Like You → Jessica &nbsp;·&nbsp; ⑤ “Other” placement → Jessica &nbsp;·&nbsp; ⑥ General Request → Jessica
+        </div>
+        <div style="margin-top:6px;font-size:13px;color:#777">Rules go to a <i>named person</i> and don’t set a relationship owner. <b>Bridge Camp still runs these rules</b> (so a flagged camp duplicate still reaches Jessica).</div>
+      </li>
+      <li><b>Does this caregiver have a Relationship Owner?</b> <i>(Skipped for Shoes of Hope &amp; Bridge Camp.)</i>
+        <div style="margin-top:6px;font-size:14px;color:#444">• Owner is <b>active</b> in this queue → goes to the owner.<br>• Owner is <b>paused</b> → skip them (they stay the owner) and go to the next step.<br>• <b>No owner yet</b> (brand-new caregiver) → go to the next step.</div>
+      </li>
+      <li><b>Round-robin.</b> Goes to the next <b>active</b> (un-paused) person in that request type’s queue — the one who’s waited longest since their last assignment. If <b>nobody</b> is active in that queue, it stays <b>unassigned</b>.</li>
+    </ol>
+    <div class="callout green" style="margin-bottom:0">
+      <b>Right after assignment — setting the owner:</b> If the caregiver was <b>brand-new</b> and got auto-assigned to a queue member, that person becomes the <b>Relationship Owner</b>. From then on it’s sticky — the system never changes it on its own.
+    </div>
+  </div>
+
+  <!-- ───────────────── PAUSE ───────────────── -->
+  <h2><span class="num">D</span> What “Paused” does (and doesn’t) do</h2>
+  <div class="grid2">
+    <div class="card">
+      <h3 style="margin-top:0;color:var(--green)">✓ Pausing stops…</h3>
+      <ul style="margin:0;padding-left:18px">
+        <li>New <b>round-robin</b> assignments for that request type.</li>
+        <li>New requests auto-routing to them as a <b>relationship owner</b>.</li>
+      </ul>
+      <p style="font-size:14px;color:#5a626b;margin-bottom:0">They keep every caregiver they already own — requests just go to someone else <i>temporarily</i> and snap back when un-paused.</p>
+    </div>
+    <div class="card">
+      <h3 style="margin-top:0;color:var(--amber)">✗ Pausing does NOT stop…</h3>
+      <ul style="margin:0;padding-left:18px">
+        <li><b>Assignment Rules</b> that name that person (e.g. duplicates → Jessica). Those keep flowing until the rule is turned off or the person’s <b>account</b> is deactivated.</li>
+      </ul>
+      <p style="font-size:14px;color:#5a626b;margin-bottom:0">To stop <i>everything</i> for someone, deactivate their user account (or redirect the rule).</p>
+    </div>
+  </div>
+
+  <!-- ───────────────── EVENTS ───────────────── -->
+  <h2><span class="num">E</span> Event types: Shoes of Hope &amp; Bridge Camp</h2>
+  <p class="lead">These are big seasonal pushes worked by larger, temporary teams — so they don’t use long-term ownership.</p>
+  <div class="grid2">
+    <div class="card" style="border-top:4px solid var(--amber)">
+      <h3 style="margin-top:0">Shoes of Hope</h3>
+      <p style="margin-bottom:0"><b>Full bypass.</b> Comes in <b>unassigned</b> and is assigned by hand. It never reads or sets a relationship owner — and it never makes someone the owner of that caregiver for other request types.</p>
+    </div>
+    <div class="card" style="border-top:4px solid var(--green)">
+      <h3 style="margin-top:0">Bridge Camp</h3>
+      <p style="margin-bottom:0"><b>Runs the rules, skips ownership.</b> A flagged duplicate still goes to Jessica, but Bridge Camp never routes to a caregiver owner and never makes anyone the owner.</p>
+    </div>
+  </div>
+
+  <!-- ───────────────── OWNERSHIP / MANUAL ───────────────── -->
+  <h2><span class="num">F</span> How a caregiver gets (or keeps) an owner</h2>
+  <div class="card">
+    <ol class="plain">
+      <li><b>Brand-new caregiver, auto-assigned:</b> the person it lands on becomes the owner.</li>
+      <li><b>You assign it by hand:</b> that person becomes the owner <b>only if</b> they’re a member of that request type’s queue (and the caregiver has no owner yet). If you assign it to someone <i>not</i> in that queue, the request is handed off but <b>no owner is set</b>.</li>
+      <li><b>Reassigning a request later:</b> never changes an existing owner. Ownership is sticky.</li>
+      <li><b>Permanent change (someone leaves):</b> set the new owner by hand on the caregiver’s profile — the <span class="kbd">Caregiver Relationship Owner</span> picker. From then on requests follow the new owner.</li>
+    </ol>
+
+    <div class="mini">
+      <h3 style="margin-top:0;font-size:15px">Mini-check: will a manual assignment set the owner?</h3>
+      <div class="ctl-row" style="grid-template-columns:1fr 1fr 1fr">
+        <div class="field">
+          <label>Assigning to someone in that type’s queue?</label>
+          <label class="toggle"><input type="checkbox" id="m-inqueue" checked><span class="switch"></span><span id="m-inqueue-lbl">Yes</span></label>
+        </div>
+        <div class="field">
+          <label>Does the caregiver already have an owner?</label>
+          <label class="toggle"><input type="checkbox" id="m-hasowner"><span class="switch"></span><span id="m-hasowner-lbl">No</span></label>
+        </div>
+        <div class="field">
+          <label>Is it an event type (SoH / Camp)?</label>
+          <label class="toggle"><input type="checkbox" id="m-event"><span class="switch"></span><span id="m-event-lbl">No</span></label>
+        </div>
+      </div>
+      <div class="out set" id="m-out">Sets that person as the relationship owner.</div>
+    </div>
+  </div>
+
+  <!-- ───────────────── GLOSSARY ───────────────── -->
+  <h2><span class="num">G</span> Quick glossary</h2>
+  <div class="card">
+    <p style="margin-top:0"><b>Request Owner / “Assigned to”</b> — who processes one request. Per-request, can change.</p>
+    <p><b>Relationship Owner</b> — who owns a caregiver long-term. Sticky; lives on the caregiver’s profile.</p>
+    <p><b>Queue</b> — the list of people who handle a given request type (set in Queue Management).</p>
+    <p><b>Paused</b> — enrolled but temporarily skipped for new auto-assignments; still owns their caregivers.</p>
+    <p><b>Assignment Rule</b> — “if this situation, send to this person” (today, all to Jessica for triage).</p>
+    <p><b>Round-robin</b> — spreads requests evenly by giving the next one to whoever’s waited longest.</p>
+    <p style="margin-bottom:0"><b>Event type</b> — Shoes of Hope &amp; Bridge Camp; worked by hand, no long-term ownership.</p>
+  </div>
+
+  <footer>
+    LOTC Inventory Management — Request Assignment Guide. The simulator mirrors the live assignment logic.
+  </footer>
+</div>
+
+<script>
+(function(){
+  var STATE = { type:"Bags of Hope", caregiver:"new", owner:"Ashley Wright", paused:false, dupe:false, place:"Foster" };
+  var EVENT_TYPES = ["Shoes of Hope","Bridge Camp"];
+
+  var NODES = [
+    {id:1, ttl:"1 · Already assigned by hand?", base:"Keep a manual pick; otherwise continue."},
+    {id:2, ttl:"2 · Shoes of Hope?", base:"Event type → stays unassigned (manual)."},
+    {id:3, ttl:"3 · Matches an Assignment Rule?", base:"Send named situations to a specific person (Jessica)."},
+    {id:4, ttl:"4 · Caregiver has a Relationship Owner?", base:"Route to the owner if they’re active in this queue."},
+    {id:5, ttl:"5 · Round-robin", base:"Next active person in this request type’s queue."}
+  ];
+
+  function matchRule(s){
+    if(s.place==="Adoption") return "Adoption → Jessica";
+    if(s.place==="Guardianship") return "Guardianship → Jessica";
+    if(s.dupe) return "Duplicate flagged → Jessica";
+    if(s.type==="Just Like You") return "Just Like You → Jessica";
+    if(s.place==="Other") return "Other placement → Jessica";
+    if(s.type==="General Request") return "General Request → Jessica";
+    return null;
+  }
+
+  function simulate(s){
+    var steps = {1:"pass",2:"pass",3:"pass",4:"pass",5:"dim"};
+    var detail = {};
+    // 1 manual
+    detail[1] = "Not manually pre-assigned → continue.";
+    // 2 Shoes of Hope
+    if(s.type==="Shoes of Hope"){
+      steps[2]="match"; steps[3]=steps[4]=steps[5]="dim";
+      detail[2]="Shoes of Hope is an event type → request stays UNASSIGNED and is assigned by hand.";
+      return {steps:steps, detail:detail, owner:null, reason:"Event type — unassigned", own:"none"};
+    }
+    detail[2]="Not Shoes of Hope → continue.";
+    // 3 rules
+    var rule = matchRule(s);
+    if(rule){
+      steps[3]="match"; steps[4]=steps[5]="dim";
+      detail[3]='Matches the rule “'+rule+'” → assigned to <b>Jessica Rider</b>.';
+      return {steps:steps, detail:detail, owner:"Jessica Rider", reason:"Rule: "+rule, own:"none",
+        ownNote:"Triage rules don’t set a relationship owner."};
+    }
+    detail[3]="No assignment rule matches → continue.";
+    // 4 owner (skip Bridge Camp)
+    if(s.type==="Bridge Camp"){
+      steps[4]="skip"; steps[5]="match";
+      detail[4]="Bridge Camp is an event type → skip relationship-owner routing.";
+      detail[5]="No one is enrolled in a Bridge Camp queue → stays UNASSIGNED (assigned by hand).";
+      return {steps:steps, detail:detail, owner:null, reason:"Event type — unassigned", own:"none"};
+    }
+    if(s.caregiver==="returning"){
+      if(!s.paused){
+        steps[4]="match"; steps[5]="dim";
+        detail[4]="This caregiver’s relationship owner is <b>"+s.owner+"</b>, who is active in the "+s.type+" queue → assigned to "+s.owner+".";
+        return {steps:steps, detail:detail, owner:s.owner, reason:"Caregiver owner ("+s.owner+")", own:"kept",
+          ownNote:s.owner+" stays the relationship owner."};
+      } else {
+        steps[4]="skip"; steps[5]="match";
+        detail[4]="Owner <b>"+s.owner+"</b> is PAUSED in the "+s.type+" queue → skip them (they stay the owner) and continue.";
+        detail[5]="Assigned to the next active person in the "+s.type+" queue — as the <b>request owner only</b>.";
+        return {steps:steps, detail:detail, owner:"Next active person in the "+s.type+" queue", reason:"Round-robin (owner "+s.owner+" unavailable)", own:"kept",
+          ownNote:s.owner+" remains the relationship owner; requests flow back when un-paused."};
+      }
+    }
+    // new caregiver
+    steps[4]="pass"; steps[5]="match";
+    detail[4]="Brand-new caregiver (no relationship owner yet) → continue to the queue.";
+    detail[5]="Assigned to the next active person in the "+s.type+" queue (round-robin).";
+    return {steps:steps, detail:detail, owner:"Next active person in the "+s.type+" queue", reason:"Round-robin", own:"establish",
+      ownNote:"Because this caregiver was new, the assigned person becomes the relationship owner."};
+  }
+
+  function render(){
+    var r = simulate(STATE);
+    // flow
+    var flow = document.getElementById("flow");
+    flow.innerHTML = NODES.map(function(n){
+      var st = r.steps[n.id] || "";
+      var cls = "node" + (st?(" "+st):"");
+      var badge = st==="match" ? "ASSIGNED HERE" : st==="skip" ? "SKIPPED" : st==="pass" ? "checked ↓" : "—";
+      var desc = r.detail[n.id] ? r.detail[n.id] : n.base;
+      return '<div class="'+cls+'"><div class="ttl">'+n.ttl+' <span class="badge">'+badge+'</span></div><div class="desc">'+desc+'</div></div>';
+    }).join("");
+    // result
+    var assigned = !!r.owner;
+    var ownPill = r.own==="establish" ? '<span class="pill set">Owner set</span>' :
+                  r.own==="kept" ? '<span class="pill kept">Owner unchanged</span>' :
+                  '<span class="pill none">No owner set</span>';
+    var ownName = r.own==="establish" ? "→ becomes the relationship owner" :
+                  r.own==="kept" ? (STATE.caregiver==="returning"?STATE.owner:"unchanged") :
+                  "none";
+    var res = document.getElementById("result");
+    res.innerHTML =
+      '<div class="who">Request owner</div>'+
+      '<div class="name '+(assigned?"assigned":"unassigned")+'">'+(assigned?r.owner:"Unassigned (handled by hand)")+'</div>'+
+      '<div><span class="reason">'+r.reason+'</span></div>'+
+      '<div class="own"><div class="who">Relationship owner '+ownPill+'</div>'+
+      '<div class="name">'+ownName+'</div>'+
+      '<div class="note">'+(r.ownNote||"")+'</div></div>';
+  }
+
+  // ── controls ──
+  document.getElementById("f-type").addEventListener("change", function(e){ STATE.type=e.target.value; render(); });
+  document.getElementById("f-owner").addEventListener("change", function(e){ STATE.owner=e.target.value; render(); });
+  document.getElementById("f-place").addEventListener("change", function(e){ STATE.place=e.target.value; render(); });
+  document.getElementById("f-paused").addEventListener("change", function(e){
+    STATE.paused=e.target.checked; document.getElementById("paused-lbl").textContent=e.target.checked?"Yes — paused":"No — active"; render();
+  });
+  document.getElementById("f-dupe").addEventListener("change", function(e){
+    STATE.dupe=e.target.checked; document.getElementById("dupe-lbl").textContent=e.target.checked?"Yes":"No"; render();
+  });
+  var careBtns = document.querySelectorAll("#f-care button");
+  careBtns.forEach(function(b){ b.addEventListener("click", function(){
+    careBtns.forEach(function(x){x.classList.remove("on")}); b.classList.add("on");
+    STATE.caregiver=b.getAttribute("data-v");
+    var ret = STATE.caregiver==="returning";
+    document.getElementById("wrap-owner").style.display = ret?"block":"none";
+    document.getElementById("wrap-paused").style.display = ret?"block":"none";
+    render();
+  });});
+
+  function setCare(v){
+    careBtns.forEach(function(x){ x.classList.toggle("on", x.getAttribute("data-v")===v); });
+    STATE.caregiver=v;
+    var ret = v==="returning";
+    document.getElementById("wrap-owner").style.display = ret?"block":"none";
+    document.getElementById("wrap-paused").style.display = ret?"block":"none";
+  }
+
+  // ── quick scenarios ──
+  var SC = {
+    newboh:{type:"Bags of Hope",caregiver:"new",dupe:false,place:"Foster"},
+    active:{type:"Bags of Hope",caregiver:"returning",owner:"Ashley Wright",paused:false,dupe:false,place:"Foster"},
+    paused:{type:"Bags of Hope",caregiver:"returning",owner:"Lisa Taulman",paused:true,dupe:false,place:"Foster"},
+    dupe:{type:"Bags of Hope",caregiver:"new",dupe:true,place:"Foster"},
+    adopt:{type:"Bags of Hope",caregiver:"new",dupe:false,place:"Adoption"},
+    soh:{type:"Shoes of Hope",caregiver:"new",dupe:false,place:"Foster"},
+    camp:{type:"Bridge Camp",caregiver:"new",dupe:false,place:"Foster"}
+  };
+  document.querySelectorAll(".scenarios button").forEach(function(b){
+    b.addEventListener("click", function(){
+      var s = SC[b.getAttribute("data-sc")]; if(!s) return;
+      STATE.type=s.type; STATE.caregiver=s.caregiver; STATE.dupe=!!s.dupe; STATE.place=s.place;
+      if(s.owner) STATE.owner=s.owner; if(typeof s.paused!=="undefined") STATE.paused=s.paused;
+      // reflect in controls
+      document.getElementById("f-type").value=STATE.type;
+      document.getElementById("f-place").value=STATE.place;
+      document.getElementById("f-owner").value=STATE.owner;
+      document.getElementById("f-dupe").checked=STATE.dupe;
+      document.getElementById("dupe-lbl").textContent=STATE.dupe?"Yes":"No";
+      document.getElementById("f-paused").checked=STATE.paused;
+      document.getElementById("paused-lbl").textContent=STATE.paused?"Yes — paused":"No — active";
+      setCare(STATE.caregiver);
+      render();
+    });
+  });
+
+  // ── mini-check ──
+  function renderMini(){
+    var inQ = document.getElementById("m-inqueue").checked;
+    var hasOwner = document.getElementById("m-hasowner").checked;
+    var isEvent = document.getElementById("m-event").checked;
+    document.getElementById("m-inqueue-lbl").textContent = inQ?"Yes":"No";
+    document.getElementById("m-hasowner-lbl").textContent = hasOwner?"Yes":"No";
+    document.getElementById("m-event-lbl").textContent = isEvent?"Yes":"No";
+    var out = document.getElementById("m-out"), txt, cls;
+    if(isEvent){ txt="Event type → assigns the request only. No relationship owner is ever set."; cls="no"; }
+    else if(hasOwner){ txt="Caregiver already has an owner → no change. They keep their existing relationship owner."; cls="kept"; }
+    else if(inQ){ txt="Sets that person as the relationship owner."; cls="set"; }
+    else { txt="Assigns the request only — that person isn’t in this queue, so no relationship owner is set."; cls="no"; }
+    out.className = "out "+cls; out.textContent = txt;
+  }
+  ["m-inqueue","m-hasowner","m-event"].forEach(function(id){
+    document.getElementById(id).addEventListener("change", renderMini);
+  });
+
+  render(); renderMini();
+})();
+</script>
+</body>
+</html>
